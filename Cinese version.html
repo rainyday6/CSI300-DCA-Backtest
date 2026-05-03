@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>沪深300 定投回测 — 2015~2024</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js">
+</script>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0b0e14;
+    color: #c9d1d9;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+    line-height: 1.6;
+    min-height: 100vh;
+  }
+  .container { max-width: 1100px; margin: 0 auto; padding: 24px 16px 48px; }
+  header {
+    text-align: center;
+    padding: 32px 0 24px;
+    border-bottom: 1px solid #21262d;
+    margin-bottom: 28px;
+  }
+  header h1 { font-size: clamp(1.3rem, 3.5vw, 1.8rem); font-weight: 700; color: #f0f6fc; letter-spacing: 0.02em; }
+  header p  { font-size: 0.9rem; color: #8b949e; margin-top: 6px; }
+  .strategy-badge {
+    display: inline-flex; gap: 16px; flex-wrap: wrap; justify-content: center;
+    margin-top: 12px;
+  }
+  .strategy-badge span {
+    background: #161b22; border: 1px solid #30363d; border-radius: 6px;
+    padding: 4px 12px; font-size: 0.82rem; color: #8b949e;
+  }
+
+  .chart-card {
+    background: #161b22;
+    border: 1px solid #21262d;
+    border-radius: 10px;
+    padding: 20px 16px;
+    margin-bottom: 24px;
+  }
+  .chart-card h2 {
+    font-size: 1rem; font-weight: 600; color: #f0f6fc; margin-bottom: 12px;
+    display: flex; align-items: center; gap: 8px;
+  }
+  .chart-card h2 .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .chart-wrapper { position: relative; width: 100%; }
+  .chart-wrapper canvas { width: 100% !important; }
+
+  .legend-row {
+    display: flex; flex-wrap: wrap; gap: 20px; justify-content: center;
+    margin-top: 8px; font-size: 0.82rem; color: #8b949e;
+  }
+  .legend-row .item { display: flex; align-items: center; gap: 6px; }
+  .legend-row .swatch { width: 18px; height: 3px; border-radius: 2px; }
+
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 14px;
+    margin-top: 4px;
+  }
+  .stat-card {
+    background: #161b22;
+    border: 1px solid #21262d;
+    border-radius: 10px;
+    padding: 16px;
+    text-align: center;
+  }
+  .stat-card .label { font-size: 0.78rem; color: #8b949e; margin-bottom: 4px; }
+  .stat-card .value { font-size: 1.35rem; font-weight: 700; color: #f0f6fc; }
+  .stat-card .value.green  { color: #3fb950; }
+  .stat-card .value.red    { color: #f85149; }
+  .stat-card .value.blue   { color: #58a6ff; }
+  .stat-card .sub           { font-size: 0.72rem; color: #6e7681; margin-top: 2px; }
+
+  .disclaimer {
+    text-align: center; font-size: 0.72rem; color: #484f58;
+    margin-top: 32px; padding-top: 20px; border-top: 1px solid #21262d;
+    line-height: 1.7;
+  }
+
+  @media (max-width: 640px) {
+    .container { padding: 12px 10px 32px; }
+    .chart-card { padding: 14px 10px; }
+    .stat-card { padding: 12px 8px; }
+    .stat-card .value { font-size: 1.1rem; }
+    .stats-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+<header>
+  <h1>沪深300 定投策略回测</h1>
+  <p>数据区间：2015年1月 — 2024年12月 ｜ 指数：000300.SH</p>
+  <div class="strategy-badge">
+    <span>每月定投 ¥1,000</span>
+    <span>月末收盘价买入</span>
+    <span>不计手续费</span>
+    <span>共 120 期</span>
+  </div>
+</header>
+
+<div class="chart-card">
+  <h2><span class="dot" style="background:#58a6ff"></span> 累计投入 vs 持仓市值</h2>
+  <div class="chart-wrapper"><canvas id="mainChart"></canvas></div>
+  <div class="legend-row">
+    <div class="item"><span class="swatch" style="background:#58a6ff"></span> 累计投入本金</div>
+    <div class="item"><span class="swatch" style="background:#f0a050"></span> 持仓总市值</div>
+    <div class="item"><span class="swatch" style="background:rgba(63,185,80,0.45)"></span> 盈利区间</div>
+    <div class="item"><span class="swatch" style="background:rgba(248,81,73,0.45)"></span> 亏损区间</div>
+  </div>
+</div>
+
+<div class="chart-card">
+  <h2><span class="dot" style="background:#d2a850"></span> 累计收益率 (%)</h2>
+  <div class="chart-wrapper"><canvas id="returnChart"></canvas></div>
+</div>
+
+<div class="stats-grid" id="statsGrid"></div>
+
+<div class="disclaimer">
+  数据来源：理杏仁 (lixinger.com) 全收益月度涨跌幅链式推算近似收盘价，已按已知年末收盘价校准。<br>
+  回测结果仅供参考，不构成任何投资建议。过往业绩不代表未来表现。定投无法保证盈利，投资须谨慎。
+</div>
+
+</div>
+
+<script>
+// ============================================================
+// 沪深300 月度收盘价数据 (近似值，基于全收益涨跌幅推算并校准)
+// 格式: [year, month, close]
+// ============================================================
+var priceData = [
+  // 2015 ── 大牛市+股灾
+  [2015,  1, 3435], [2015,  2, 3573], [2015,  3, 4052], [2015,  4, 4755],
+  [2015,  5, 4854], [2015,  6, 4503], [2015,  7, 3870], [2015,  8, 3416],
+  [2015,  9, 3252], [2015, 10, 3588], [2015, 11, 3621], [2015, 12, 3731],
+  // 2016 ── 熔断+震荡
+  [2016,  1, 2992], [2016,  2, 2923], [2016,  3, 3269], [2016,  4, 3209],
+  [2016,  5, 3229], [2016,  6, 3234], [2016,  7, 3319], [2016,  8, 3454],
+  [2016,  9, 3379], [2016, 10, 3465], [2016, 11, 3675], [2016, 12, 3310],
+  // 2017 ── 蓝筹慢牛
+  [2017,  1, 3519], [2017,  2, 3586], [2017,  3, 3590], [2017,  4, 3574],
+  [2017,  5, 3638], [2017,  6, 3841], [2017,  7, 3949], [2017,  8, 4046],
+  [2017,  9, 4065], [2017, 10, 4246], [2017, 11, 4245], [2017, 12, 4030],
+  // 2018 ── 贸易战熊市
+  [2018,  1, 4275], [2018,  2, 4023], [2018,  3, 3898], [2018,  4, 3757],
+  [2018,  5, 3812], [2018,  6, 3545], [2018,  7, 3581], [2018,  8, 3403],
+  [2018,  9, 3513], [2018, 10, 3223], [2018, 11, 3243], [2018, 12, 3010],
+  // 2019 ── 触底反弹
+  [2019,  1, 3265], [2019,  2, 3743], [2019,  3, 3950], [2019,  4, 3994],
+  [2019,  5, 3719], [2019,  6, 3945], [2019,  7, 3986], [2019,  8, 3959],
+  [2019,  9, 3978], [2019, 10, 4054], [2019, 11, 3994], [2019, 12, 4096],
+  // 2020 ── 疫情V型反转
+  [2020,  1, 4177], [2020,  2, 4111], [2020,  3, 3846], [2020,  4, 4083],
+  [2020,  5, 4048], [2020,  6, 4391], [2020,  7, 4986], [2020,  8, 5124],
+  [2020,  9, 4883], [2020, 10, 4999], [2020, 11, 5284], [2020, 12, 5211],
+  // 2021 ── 冲顶回落
+  [2021,  1, 5351], [2021,  2, 5336], [2021,  3, 5048], [2021,  4, 5123],
+  [2021,  5, 5331], [2021,  6, 5224], [2021,  7, 4811], [2021,  8, 4805],
+  [2021,  9, 4866], [2021, 10, 4908], [2021, 11, 4832], [2021, 12, 4940],
+  // 2022 ── 深度回调
+  [2022,  1, 4563], [2022,  2, 4582], [2022,  3, 4222], [2022,  4, 4016],
+  [2022,  5, 4091], [2022,  6, 4485], [2022,  7, 4170], [2022,  8, 4078],
+  [2022,  9, 3804], [2022, 10, 3508], [2022, 11, 3853], [2022, 12, 3872],
+  // 2023 ── 持续低迷
+  [2023,  1, 4156], [2023,  2, 4069], [2023,  3, 4050], [2023,  4, 4029],
+  [2023,  5, 3798], [2023,  6, 3842], [2023,  7, 4015], [2023,  8, 3765],
+  [2023,  9, 3689], [2023, 10, 3572], [2023, 11, 3496], [2023, 12, 3431],
+  // 2024 ── 先抑后扬，9月政策牛
+  [2024,  1, 3215], [2024,  2, 3516], [2024,  3, 3537], [2024,  4, 3583],
+  [2024,  5, 3533], [2024,  6, 3461], [2024,  7, 3442], [2024,  8, 3326],
+  [2024,  9, 4017], [2024, 10, 3891], [2024, 11, 3916], [2024, 12, 3935]
+];
+
+// ============================================================
+// 定投模拟计算
+// ============================================================
+var MONTHLY = 1000;
+var labels = [];
+var investedSeries  = [];   // 累计投入本金
+var portfolioSeries = [];   // 持仓总市值
+var returnSeries    = [];   // 累计收益率 (%)
+var greenFill       = [];   // 盈利区域（portfolio >= invested）
+var redFill         = [];   // 亏损区域（portfolio <  invested）
+
+var totalShares = 0;
+var totalInvested = 0;
+var peakPortfolio = 0;
+var maxDrawdown = 0;  // 存储为正值百分比
+var profitMonths = 0;
+
+for (var i = 0; i < priceData.length; i++) {
+  var close = priceData[i][2];
+  totalInvested += MONTHLY;
+  totalShares += MONTHLY / close;
+  var portfolio = totalShares * close;
+
+  labels.push(priceData[i][0] + '-' + String(priceData[i][1]).padStart(2, '0'));
+  investedSeries.push(Math.round(totalInvested));
+  portfolioSeries.push(Math.round(portfolio));
+
+  var retPct = ((portfolio - totalInvested) / totalInvested) * 100;
+  returnSeries.push(Number(retPct.toFixed(2)));
+
+  // 填充数据
+  if (portfolio >= totalInvested) {
+    greenFill.push(Math.round(portfolio));
+    redFill.push(NaN);
+  } else {
+    greenFill.push(NaN);
+    redFill.push(Math.round(portfolio));
+  }
+
+  // 最大回撤
+  if (portfolio > peakPortfolio) peakPortfolio = portfolio;
+  var dd = (peakPortfolio - portfolio) / peakPortfolio * 100;
+  if (dd > maxDrawdown) maxDrawdown = dd;
+
+  if (portfolio >= totalInvested) profitMonths++;
+}
+
+var finalPortfolio = portfolioSeries[portfolioSeries.length - 1];
+var totalProfit = finalPortfolio - totalInvested;
+var totalReturnPct = (totalProfit / totalInvested) * 100;
+
+// 年化收益率 (CAGR) — 10年整
+var years = priceData.length / 12;
+var cagr = (Math.pow(finalPortfolio / totalInvested, 1 / years) - 1) * 100;
+
+// ============================================================
+// 主图：累计投入 vs 持仓市值
+// ============================================================
+var mainCtx = document.getElementById('mainChart').getContext('2d');
+new Chart(mainCtx, {
+  type: 'line',
+  data: {
+    labels: labels,
+    datasets: [
+      {
+        label: '累计投入本金',
+        data: investedSeries,
+        borderColor: '#58a6ff',
+        borderWidth: 1.8,
+        borderDash: [6, 3],
+        pointRadius: 0,
+        fill: false,
+        order: 1,
+      },
+      {
+        label: '持仓总市值',
+        data: portfolioSeries,
+        borderColor: '#f0a050',
+        borderWidth: 2,
+        pointRadius: 0,
+        fill: false,
+        order: 1,
+      },
+      {
+        label: '盈利区间',
+        data: greenFill,
+        borderColor: 'transparent',
+        backgroundColor: 'rgba(63, 185, 80, 0.30)',
+        fill: 0,
+        pointRadius: 0,
+        borderWidth: 0,
+        order: 0,
+      },
+      {
+        label: '亏损区间',
+        data: redFill,
+        borderColor: 'transparent',
+        backgroundColor: 'rgba(248, 81, 73, 0.30)',
+        fill: 0,
+        pointRadius: 0,
+        borderWidth: 0,
+        order: 0,
+      },
+    ]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: true,
+    aspectRatio: 2.2,
+    interaction: {
+      mode: 'index',
+      intersect: false,
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#1c2128',
+        titleColor: '#f0f6fc',
+        bodyColor: '#c9d1d9',
+        borderColor: '#30363d',
+        borderWidth: 1,
+        padding: 12,
+        callbacks: {
+          label: function(ctx) {
+            if (ctx.datasetIndex === 0) return '累计本金: ¥' + ctx.raw.toLocaleString();
+            if (ctx.datasetIndex === 1) return '持仓市值: ¥' + ctx.raw.toLocaleString();
+            return '';
+          }
+        }
+      }
+    },
+    scales: {
+      x: {
+        ticks: { color: '#6e7681', maxTicksLimit: 24, font: { size: 10 } },
+        grid: { color: 'rgba(48, 54, 61, 0.5)' },
+      },
+      y: {
+        ticks: {
+          color: '#8b949e',
+          callback: function(v) { return '¥' + (v / 10000).toFixed(1) + '万'; },
+          font: { size: 10 },
+        },
+        grid: { color: 'rgba(48, 54, 61, 0.3)' },
+      }
+    }
+  }
+});
+
+// ============================================================
+// 副图：累计收益率
+// ============================================================
+var returnCtx = document.getElementById('returnChart').getContext('2d');
+var retColor = returnSeries.map(function(v) { return v >= 0 ? '#3fb950' : '#f85149'; });
+var retBg = returnSeries.map(function(v) { return v >= 0 ? 'rgba(63,185,80,0.25)' : 'rgba(248,81,73,0.25)'; });
+
+new Chart(returnCtx, {
+  type: 'bar',
+  data: {
+    labels: labels,
+    datasets: [{
+      label: '累计收益率',
+      data: returnSeries,
+      backgroundColor: retBg,
+      borderColor: retColor,
+      borderWidth: 0.5,
+      borderRadius: 2,
+    }]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: true,
+    aspectRatio: 2.2,
+    interaction: {
+      mode: 'index',
+      intersect: false,
+    },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#1c2128',
+        titleColor: '#f0f6fc',
+        bodyColor: '#c9d1d9',
+        borderColor: '#30363d',
+        borderWidth: 1,
+        padding: 12,
+        callbacks: {
+          label: function(ctx) {
+            return '累计收益率: ' + ctx.raw.toFixed(2) + '%';
+          }
+        }
+      }
+    },
+    scales: {
+      x: {
+        ticks: { color: '#6e7681', maxTicksLimit: 24, font: { size: 10 } },
+        grid: { display: false },
+      },
+      y: {
+        ticks: {
+          color: '#8b949e',
+          callback: function(v) { return v + '%'; },
+          font: { size: 10 },
+        },
+        grid: { color: 'rgba(48, 54, 61, 0.3)' },
+      }
+    }
+  }
+});
+
+// ============================================================
+// 统计卡片
+// ============================================================
+var profitClass = totalProfit >= 0 ? 'green' : 'red';
+
+var stats = [
+  { label: '总投入本金',   value: '¥' + totalInvested.toLocaleString(),                    cls: 'blue',  sub: '120期 × ¥1,000' },
+  { label: '期末总市值',   value: '¥' + finalPortfolio.toLocaleString(),                    cls: 'blue',  sub: '' },
+  { label: '总盈亏金额',   value: (totalProfit >= 0 ? '+' : '') + '¥' + Math.round(totalProfit).toLocaleString(), cls: profitClass, sub: '' },
+  { label: '总收益率',     value: totalReturnPct.toFixed(2) + '%',                          cls: profitClass, sub: '' },
+  { label: '年化收益率',   value: cagr.toFixed(2) + '%',                                    cls: profitClass, sub: 'CAGR (10年)' },
+  { label: '最大回撤',     value: '-' + maxDrawdown.toFixed(2) + '%',                       cls: 'red',  sub: '峰→谷最大跌幅' },
+  { label: '盈利月份占比', value: profitMonths + ' / ' + priceData.length + ' 月',          cls: 'blue',  sub: (profitMonths / priceData.length * 100).toFixed(1) + '%' },
+];
+
+var grid = document.getElementById('statsGrid');
+stats.forEach(function(s) {
+  var card = document.createElement('div');
+  card.className = 'stat-card';
+  card.innerHTML =
+    '<div class="label">' + s.label + '</div>' +
+    '<div class="value ' + s.cls + '">' + s.value + '</div>' +
+    (s.sub ? '<div class="sub">' + s.sub + '</div>' : '');
+  grid.appendChild(card);
+});
+</script>
+
+</body>
+</html>
